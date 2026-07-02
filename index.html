@@ -1,0 +1,994 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="viewport" content="initial-scale=1,user-scalable=no,maximum-scale=1,width=device-width">
+        <meta name="mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <link rel="stylesheet" href="css/leaflet.css">
+        <link rel="stylesheet" href="css/L.Control.Layers.Tree.css">
+        <link rel="stylesheet" href="css/L.Control.Locate.min.css">
+        <link rel="stylesheet" href="css/qgis2web.css">
+        <link rel="stylesheet" href="css/fontawesome-all.min.css">
+        <link rel="stylesheet" href="css/leaflet.photon.css">
+        <style>
+        html, body, #map {
+            width: 100%;
+            height: 100%;
+            padding: 0;
+            margin: 0;
+        }
+        </style>
+        <title>CARTE DE LA POPULATION DES PAYS MEMBRE DE 2iE</title>
+    </head>
+    <body>
+        <div id="map">
+        </div>
+        <script src="js/qgis2web_expressions.js"></script>
+        <script src="js/leaflet.js"></script>
+        <script src="js/L.Control.Layers.Tree.min.js"></script>
+        <script src="js/L.Control.Locate.min.js"></script>
+        <script src="js/leaflet.rotatedMarker.js"></script>
+        <script src="js/leaflet.pattern.js"></script>
+        <script src="js/leaflet-hash.js"></script>
+        <script src="js/Autolinker.min.js"></script>
+        <script src="js/rbush.min.js"></script>
+        <script src="js/labelgun.min.js"></script>
+        <script src="js/labels.js"></script>
+        <script src="js/leaflet.photon.js"></script>
+        <script src="data/Afrique_0.js"></script>
+        <script src="data/Pays_membre_2iEafrique_1.js"></script>
+        <script src="data/Capitalecity_2.js"></script>
+        <script src="data/POPULATIONcentrodes_3.js"></script>
+        <script>
+        var highlightLayer;
+        function highlightFeature(e) {
+            highlightLayer = e.target;
+
+            if (e.target.feature.geometry.type === 'LineString' || e.target.feature.geometry.type === 'MultiLineString') {
+              highlightLayer.setStyle({
+                color: 'rgba(255, 255, 0, 1.00)',
+              });
+            } else {
+              highlightLayer.setStyle({
+                fillColor: 'rgba(255, 255, 0, 1.00)',
+                fillOpacity: 1
+              });
+            }
+            highlightLayer.openPopup();
+        }
+        var map = L.map('map', {
+            zoomControl:false, maxZoom:28, minZoom:1
+        }).fitBounds([[-37.319560741931014,-35.330515082753955],[38.56885840937517,84.42208690638]]);
+        var hash = new L.Hash(map);
+        map.attributionControl.setPrefix('<a href="https://github.com/qgis2web/qgis2web" target="_blank">qgis2web</a> &middot; <a href="https://leafletjs.com" title="A JS library for interactive maps">Leaflet</a> &middot; <a href="https://qgis.org">QGIS</a>');
+        var autolinker = new Autolinker({truncate: {length: 30, location: 'smart'}});
+        // remove popup's row if "visible-with-data"
+        function removeEmptyRowsFromPopupContent(content, feature) {
+         var tempDiv = document.createElement('div');
+         tempDiv.innerHTML = content;
+         var rows = tempDiv.querySelectorAll('tr');
+         for (var i = 0; i < rows.length; i++) {
+             var td = rows[i].querySelector('td.visible-with-data');
+             var key = td ? td.id : '';
+             if (td && td.classList.contains('visible-with-data') && feature.properties[key] == null) {
+                 rows[i].parentNode.removeChild(rows[i]);
+             }
+         }
+         return tempDiv.innerHTML;
+        }
+        // modify popup if contains media
+        function addClassToPopupIfMedia(content, popup) {
+            var tempDiv = document.createElement('div');
+            tempDiv.innerHTML = content;
+            var imgTd = tempDiv.querySelector('td img');
+            if (imgTd) {
+                var src = imgTd.getAttribute('src');
+                if (/\.(jpg|jpeg|png|gif|bmp|webp|avif)$/i.test(src)) {
+                    popup._contentNode.classList.add('media');
+                    setTimeout(function() {
+                        popup.update();
+                    }, 10);
+                } else if (/\.(mp3|wav|ogg|aac)$/i.test(src)) {
+                    var audio = document.createElement('audio');
+                    audio.controls = true;
+                    audio.src = src;
+                    imgTd.parentNode.replaceChild(audio, imgTd);
+                    popup._contentNode.classList.add('media');
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else if (/\.(mp4|webm|ogg|mov)$/i.test(src)) {
+                    var video = document.createElement('video');
+                    video.controls = true;
+                    video.src = src;
+                    video.style.width = "400px";
+                    video.style.height = "300px";
+                    video.style.maxHeight = "60vh";
+                    video.style.maxWidth = "60vw";
+                    imgTd.parentNode.replaceChild(video, imgTd);
+                    popup._contentNode.classList.add('media');
+                    // Aggiorna il popup quando il video carica i metadati
+                    video.addEventListener('loadedmetadata', function() {
+                        popup.update();
+                    });
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else {
+                    popup._contentNode.classList.remove('media');
+                }
+            } else {
+                popup._contentNode.classList.remove('media');
+            }
+        }
+        var title = new L.Control({'position':'topleft'});
+        title.onAdd = function (map) {
+            this._div = L.DomUtil.create('div', 'info');
+            this.update();
+            return this._div;
+        };
+        title.update = function () {
+            this._div.innerHTML = '<h2>CARTE DE LA POPULATION DES PAYS MEMBRE DE 2iE</h2>';
+        };
+        title.addTo(map);
+        var zoomControl = L.control.zoom({
+            position: 'topleft'
+        }).addTo(map);
+        L.control.locate({locateOptions: {maxZoom: 19}}).addTo(map);
+        var bounds_group = new L.featureGroup([]);
+        function setBounds() {
+            map.setMaxBounds(map.getBounds());
+            map.setMinZoom(map.getZoom());
+        }
+        function pop_Afrique_0(feature, layer) {
+            layer.on({
+                mouseout: function(e) {
+                    for (var i in e.target._eventParents) {
+                        if (typeof e.target._eventParents[i].resetStyle === 'function') {
+                            e.target._eventParents[i].resetStyle(e.target);
+                        }
+                    }
+                    if (typeof layer.closePopup == 'function') {
+                        layer.closePopup();
+                    } else {
+                        layer.eachLayer(function(feature){
+                            feature.closePopup()
+                        });
+                    }
+                },
+                mouseover: highlightFeature,
+            });
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['AREA'] !== null ? autolinker.link(String(feature.properties['AREA']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['NAME'] !== null ? autolinker.link(String(feature.properties['NAME']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['ABBREVNAME'] !== null ? autolinker.link(String(feature.properties['ABBREVNAME']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['FIPS_CODE'] !== null ? autolinker.link(String(feature.properties['FIPS_CODE']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['WB_CNTRY'] !== null ? autolinker.link(String(feature.properties['WB_CNTRY']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_Afrique_0_0() {
+            return {
+                pane: 'pane_Afrique_0',
+                opacity: 1,
+                color: 'rgba(0,0,0,1.0)',
+                dashArray: '',
+                lineCap: 'square',
+                lineJoin: 'bevel',
+                weight: 4.0,
+                fillOpacity: 0,
+                interactive: true,
+            }
+        }
+        map.createPane('pane_Afrique_0');
+        map.getPane('pane_Afrique_0').style.zIndex = 400;
+        map.getPane('pane_Afrique_0').style['mix-blend-mode'] = 'normal';
+        var layer_Afrique_0 = new L.geoJson(json_Afrique_0, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_Afrique_0',
+            layerName: 'layer_Afrique_0',
+            pane: 'pane_Afrique_0',
+            onEachFeature: pop_Afrique_0,
+            style: style_Afrique_0_0,
+        });
+        bounds_group.addLayer(layer_Afrique_0);
+        map.addLayer(layer_Afrique_0);
+        function pop_Pays_membre_2iEafrique_1(feature, layer) {
+            layer.on({
+                mouseout: function(e) {
+                    for (var i in e.target._eventParents) {
+                        if (typeof e.target._eventParents[i].resetStyle === 'function') {
+                            e.target._eventParents[i].resetStyle(e.target);
+                        }
+                    }
+                    if (typeof layer.closePopup == 'function') {
+                        layer.closePopup();
+                    } else {
+                        layer.eachLayer(function(feature){
+                            feature.closePopup()
+                        });
+                    }
+                },
+                mouseover: highlightFeature,
+            });
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['fid'] !== null ? autolinker.link(String(feature.properties['fid']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['AREA'] !== null ? autolinker.link(String(feature.properties['AREA']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['NAME'] !== null ? autolinker.link(String(feature.properties['NAME']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['ABBREVNAME'] !== null ? autolinker.link(String(feature.properties['ABBREVNAME']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['FIPS_CODE'] !== null ? autolinker.link(String(feature.properties['FIPS_CODE']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['WB_CNTRY'] !== null ? autolinker.link(String(feature.properties['WB_CNTRY']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['POPULATION'] !== null ? autolinker.link(String(feature.properties['POPULATION']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_Pays_membre_2iEafrique_1_0(feature) {
+            switch(String(feature.properties['NAME'])) {
+                case 'Zaire':
+                    return {
+                pane: 'pane_Pays_membre_2iEafrique_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(192,233,130,1.0)',
+                interactive: false,
+            }
+                    break;
+                case 'Togo':
+                    return {
+                pane: 'pane_Pays_membre_2iEafrique_1',
+                interactive: false,
+            }
+                    break;
+                case 'Tchad':
+                    return {
+                pane: 'pane_Pays_membre_2iEafrique_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(32,55,207,1.0)',
+                interactive: false,
+            }
+                    break;
+                case 'Senegal':
+                    return {
+                pane: 'pane_Pays_membre_2iEafrique_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(35,47,96,1.0)',
+                interactive: false,
+            }
+                    break;
+                case 'Niger':
+                    return {
+                pane: 'pane_Pays_membre_2iEafrique_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(245,234,18,1.0)',
+                interactive: false,
+            }
+                    break;
+                case 'Mauritanie':
+                    return {
+                pane: 'pane_Pays_membre_2iEafrique_1',
+                stroke: false, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(255,96,17,1.0)',
+                interactive: false,
+            }
+                    break;
+                case 'Mali':
+                    return {
+                pane: 'pane_Pays_membre_2iEafrique_1',
+                interactive: false,
+            }
+                    break;
+                case 'Guinea-Bissau':
+                    return {
+                pane: 'pane_Pays_membre_2iEafrique_1',
+                interactive: false,
+            }
+                    break;
+                case 'Guine Conakry':
+                    return {
+                pane: 'pane_Pays_membre_2iEafrique_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(115,212,159,1.0)',
+                interactive: false,
+            }
+                    break;
+                case 'Gabon':
+                    return {
+                pane: 'pane_Pays_membre_2iEafrique_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(228,88,90,1.0)',
+                interactive: false,
+            }
+                    break;
+                case 'Cote Ivoire':
+                    return {
+                pane: 'pane_Pays_membre_2iEafrique_1',
+                interactive: false,
+            }
+                    break;
+                case 'Congo':
+                    return {
+                pane: 'pane_Pays_membre_2iEafrique_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(171,113,213,1.0)',
+                interactive: false,
+            }
+                    break;
+                case 'Central African Republic':
+                    return {
+                pane: 'pane_Pays_membre_2iEafrique_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(77,208,182,1.0)',
+                interactive: false,
+            }
+                    break;
+                case 'Cameroun':
+                    return {
+                pane: 'pane_Pays_membre_2iEafrique_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(233,23,173,1.0)',
+                interactive: false,
+            }
+                    break;
+                case 'Burkina Faso':
+                    return {
+                pane: 'pane_Pays_membre_2iEafrique_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(69,116,40,1.0)',
+                interactive: false,
+            }
+                    break;
+                case 'Benin':
+                    return {
+                pane: 'pane_Pays_membre_2iEafrique_1',
+                opacity: 1,
+                color: 'rgba(128,62,0,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(255,127,0,1.0)',
+                interactive: false,
+            }
+                    break;
+            }
+        }
+        map.createPane('pane_Pays_membre_2iEafrique_1');
+        map.getPane('pane_Pays_membre_2iEafrique_1').style.zIndex = 401;
+        map.getPane('pane_Pays_membre_2iEafrique_1').style['mix-blend-mode'] = 'normal';
+        var layer_Pays_membre_2iEafrique_1 = new L.geoJson(json_Pays_membre_2iEafrique_1, {
+            attribution: '',
+            interactive: false,
+            dataVar: 'json_Pays_membre_2iEafrique_1',
+            layerName: 'layer_Pays_membre_2iEafrique_1',
+            pane: 'pane_Pays_membre_2iEafrique_1',
+            onEachFeature: pop_Pays_membre_2iEafrique_1,
+            style: style_Pays_membre_2iEafrique_1_0,
+        });
+        bounds_group.addLayer(layer_Pays_membre_2iEafrique_1);
+        map.addLayer(layer_Pays_membre_2iEafrique_1);
+        function pop_Capitalecity_2(feature, layer) {
+            layer.on({
+                mouseout: function(e) {
+                    for (var i in e.target._eventParents) {
+                        if (typeof e.target._eventParents[i].resetStyle === 'function') {
+                            e.target._eventParents[i].resetStyle(e.target);
+                        }
+                    }
+                    if (typeof layer.closePopup == 'function') {
+                        layer.closePopup();
+                    } else {
+                        layer.eachLayer(function(feature){
+                            feature.closePopup()
+                        });
+                    }
+                },
+                mouseover: highlightFeature,
+            });
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['fid'] !== null ? autolinker.link(String(feature.properties['fid']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['NAME'] !== null ? autolinker.link(String(feature.properties['NAME']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['COUNTRY'] !== null ? autolinker.link(String(feature.properties['COUNTRY']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['POPULATION'] !== null ? autolinker.link(String(feature.properties['POPULATION']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['CAPITAL'] !== null ? autolinker.link(String(feature.properties['CAPITAL']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_Capitalecity_2_0(feature) {
+            switch(String(feature.properties['NAME'])) {
+                case 'Abidjan':
+                    return {
+                pane: 'pane_Capitalecity_2',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(82,225,144,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Bamako':
+                    return {
+                pane: 'pane_Capitalecity_2',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(234,237,41,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Bangui':
+                    return {
+                pane: 'pane_Capitalecity_2',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(76,228,195,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Bissau':
+                    return {
+                pane: 'pane_Capitalecity_2',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(72,34,237,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Brazzaville':
+                    return {
+                pane: 'pane_Capitalecity_2',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(224,111,59,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Conakry':
+                    return {
+                pane: 'pane_Capitalecity_2',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(195,86,205,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Dakar':
+                    return {
+                pane: 'pane_Capitalecity_2',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(207,150,37,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Kinshasa':
+                    return {
+                pane: 'pane_Capitalecity_2',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(225,46,177,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Libreville':
+                    return {
+                pane: 'pane_Capitalecity_2',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(151,57,228,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Lome':
+                    return {
+                pane: 'pane_Capitalecity_2',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(226,47,53,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'N\'Djamena':
+                    return {
+                pane: 'pane_Capitalecity_2',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(236,54,124,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Niamey':
+                    return {
+                pane: 'pane_Capitalecity_2',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(117,213,83,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Nouakchott':
+                    return {
+                pane: 'pane_Capitalecity_2',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(96,191,206,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Ouagadouou':
+                    return {
+                pane: 'pane_Capitalecity_2',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(21,223,38,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Porto Novo':
+                    return {
+                pane: 'pane_Capitalecity_2',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(145,216,21,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Yaounde':
+                    return {
+                pane: 'pane_Capitalecity_2',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(109,125,204,1.0)',
+                interactive: true,
+            }
+                    break;
+            }
+        }
+        map.createPane('pane_Capitalecity_2');
+        map.getPane('pane_Capitalecity_2').style.zIndex = 402;
+        map.getPane('pane_Capitalecity_2').style['mix-blend-mode'] = 'normal';
+        var layer_Capitalecity_2 = new L.geoJson(json_Capitalecity_2, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_Capitalecity_2',
+            layerName: 'layer_Capitalecity_2',
+            pane: 'pane_Capitalecity_2',
+            onEachFeature: pop_Capitalecity_2,
+            pointToLayer: function (feature, latlng) {
+                var context = {
+                    feature: feature,
+                    variables: {}
+                };
+                return L.circleMarker(latlng, style_Capitalecity_2_0(feature));
+            },
+        });
+        bounds_group.addLayer(layer_Capitalecity_2);
+        map.addLayer(layer_Capitalecity_2);
+        function pop_POPULATIONcentrodes_3(feature, layer) {
+            layer.on({
+                mouseout: function(e) {
+                    for (var i in e.target._eventParents) {
+                        if (typeof e.target._eventParents[i].resetStyle === 'function') {
+                            e.target._eventParents[i].resetStyle(e.target);
+                        }
+                    }
+                    if (typeof layer.closePopup == 'function') {
+                        layer.closePopup();
+                    } else {
+                        layer.eachLayer(function(feature){
+                            feature.closePopup()
+                        });
+                    }
+                },
+                mouseover: highlightFeature,
+            });
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['fid'] !== null ? autolinker.link(String(feature.properties['fid']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['AREA'] !== null ? autolinker.link(String(feature.properties['AREA']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['NAME'] !== null ? autolinker.link(String(feature.properties['NAME']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['ABBREVNAME'] !== null ? autolinker.link(String(feature.properties['ABBREVNAME']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['FIPS_CODE'] !== null ? autolinker.link(String(feature.properties['FIPS_CODE']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['WB_CNTRY'] !== null ? autolinker.link(String(feature.properties['WB_CNTRY']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['POPULATION'] !== null ? autolinker.link(String(feature.properties['POPULATION']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_POPULATIONcentrodes_3_0(feature) {
+            if (feature.properties['POPULATION'] >= 109486.000000 && feature.properties['POPULATION'] <= 687588.800000 ) {
+                return {
+                pane: 'pane_POPULATIONcentrodes_3',
+                radius: 8.0,
+                opacity: 1,
+                color: 'rgba(255,255,255,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(255,255,255,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['POPULATION'] >= 687588.800000 && feature.properties['POPULATION'] <= 1265691.600000 ) {
+                return {
+                pane: 'pane_POPULATIONcentrodes_3',
+                radius: 8.0,
+                opacity: 1,
+                color: 'rgba(255,255,255,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(255,191,191,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['POPULATION'] >= 1265691.600000 && feature.properties['POPULATION'] <= 1843794.400000 ) {
+                return {
+                pane: 'pane_POPULATIONcentrodes_3',
+                radius: 8.0,
+                opacity: 1,
+                color: 'rgba(255,255,255,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(255,128,128,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['POPULATION'] >= 1843794.400000 && feature.properties['POPULATION'] <= 2421897.200000 ) {
+                return {
+                pane: 'pane_POPULATIONcentrodes_3',
+                radius: 8.0,
+                opacity: 1,
+                color: 'rgba(255,255,255,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(255,64,64,1.0)',
+                interactive: true,
+            }
+            }
+            if (feature.properties['POPULATION'] >= 2421897.200000 && feature.properties['POPULATION'] <= 3000000.000000 ) {
+                return {
+                pane: 'pane_POPULATIONcentrodes_3',
+                radius: 8.0,
+                opacity: 1,
+                color: 'rgba(255,255,255,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(255,0,0,1.0)',
+                interactive: true,
+            }
+            }
+        }
+        map.createPane('pane_POPULATIONcentrodes_3');
+        map.getPane('pane_POPULATIONcentrodes_3').style.zIndex = 403;
+        map.getPane('pane_POPULATIONcentrodes_3').style['mix-blend-mode'] = 'normal';
+        var layer_POPULATIONcentrodes_3 = new L.geoJson(json_POPULATIONcentrodes_3, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_POPULATIONcentrodes_3',
+            layerName: 'layer_POPULATIONcentrodes_3',
+            pane: 'pane_POPULATIONcentrodes_3',
+            onEachFeature: pop_POPULATIONcentrodes_3,
+            pointToLayer: function (feature, latlng) {
+                var context = {
+                    feature: feature,
+                    variables: {}
+                };
+                return L.circleMarker(latlng, style_POPULATIONcentrodes_3_0(feature));
+            },
+        });
+        bounds_group.addLayer(layer_POPULATIONcentrodes_3);
+        map.addLayer(layer_POPULATIONcentrodes_3);
+        var overlaysTree = [
+            {label: 'POPULATION — centrodes<br /><table><tr><td style="text-align: center;"><img src="legend/POPULATIONcentrodes_3_1094866875890.png" /></td><td>109486 - 687589</td></tr><tr><td style="text-align: center;"><img src="legend/POPULATIONcentrodes_3_68758912656921.png" /></td><td>687589 - 1265692</td></tr><tr><td style="text-align: center;"><img src="legend/POPULATIONcentrodes_3_126569218437942.png" /></td><td>1265692 - 1843794</td></tr><tr><td style="text-align: center;"><img src="legend/POPULATIONcentrodes_3_184379424218973.png" /></td><td>1843794 - 2421897</td></tr><tr><td style="text-align: center;"><img src="legend/POPULATIONcentrodes_3_242189730000004.png" /></td><td>2421897 - 3000000</td></tr></table>', layer: layer_POPULATIONcentrodes_3},
+            {label: 'Capitale — city<br /><table><tr><td style="text-align: center;"><img src="legend/Capitalecity_2_Abidjan0.png" /></td><td>Abidjan</td></tr><tr><td style="text-align: center;"><img src="legend/Capitalecity_2_Bamako1.png" /></td><td>Bamako</td></tr><tr><td style="text-align: center;"><img src="legend/Capitalecity_2_Bangui2.png" /></td><td>Bangui</td></tr><tr><td style="text-align: center;"><img src="legend/Capitalecity_2_Bissau3.png" /></td><td>Bissau</td></tr><tr><td style="text-align: center;"><img src="legend/Capitalecity_2_Brazzaville4.png" /></td><td>Brazzaville</td></tr><tr><td style="text-align: center;"><img src="legend/Capitalecity_2_Conakry5.png" /></td><td>Conakry</td></tr><tr><td style="text-align: center;"><img src="legend/Capitalecity_2_Dakar6.png" /></td><td>Dakar</td></tr><tr><td style="text-align: center;"><img src="legend/Capitalecity_2_Kinshasa7.png" /></td><td>Kinshasa</td></tr><tr><td style="text-align: center;"><img src="legend/Capitalecity_2_Libreville8.png" /></td><td>Libreville</td></tr><tr><td style="text-align: center;"><img src="legend/Capitalecity_2_Lome9.png" /></td><td>Lome</td></tr><tr><td style="text-align: center;"><img src="legend/Capitalecity_2_NDjamena10.png" /></td><td>N\'Djamena</td></tr><tr><td style="text-align: center;"><img src="legend/Capitalecity_2_Niamey11.png" /></td><td>Niamey</td></tr><tr><td style="text-align: center;"><img src="legend/Capitalecity_2_Nouakchott12.png" /></td><td>Nouakchott</td></tr><tr><td style="text-align: center;"><img src="legend/Capitalecity_2_Ouagadouou13.png" /></td><td>Ouagadouou</td></tr><tr><td style="text-align: center;"><img src="legend/Capitalecity_2_PortoNovo14.png" /></td><td>Porto Novo</td></tr><tr><td style="text-align: center;"><img src="legend/Capitalecity_2_Yaounde15.png" /></td><td>Yaounde</td></tr></table>', layer: layer_Capitalecity_2},
+            {label: 'Pays_membre_2iE — afrique<br /><table><tr><td style="text-align: center;"><img src="legend/Pays_membre_2iEafrique_1_Zaire0.png" /></td><td>Zaire</td></tr><tr><td style="text-align: center;"><img src="legend/Pays_membre_2iEafrique_1_Togo1.png" /></td><td>Togo</td></tr><tr><td style="text-align: center;"><img src="legend/Pays_membre_2iEafrique_1_Tchad2.png" /></td><td>Tchad</td></tr><tr><td style="text-align: center;"><img src="legend/Pays_membre_2iEafrique_1_Senegal3.png" /></td><td>Senegal</td></tr><tr><td style="text-align: center;"><img src="legend/Pays_membre_2iEafrique_1_Niger4.png" /></td><td>Niger</td></tr><tr><td style="text-align: center;"><img src="legend/Pays_membre_2iEafrique_1_Mauritanie5.png" /></td><td>Mauritanie</td></tr><tr><td style="text-align: center;"><img src="legend/Pays_membre_2iEafrique_1_Mali6.png" /></td><td>Mali</td></tr><tr><td style="text-align: center;"><img src="legend/Pays_membre_2iEafrique_1_GuineaBissau7.png" /></td><td>Guinea-Bissau</td></tr><tr><td style="text-align: center;"><img src="legend/Pays_membre_2iEafrique_1_GuineConakry8.png" /></td><td>Guine Conakry</td></tr><tr><td style="text-align: center;"><img src="legend/Pays_membre_2iEafrique_1_Gabon9.png" /></td><td>Gabon</td></tr><tr><td style="text-align: center;"><img src="legend/Pays_membre_2iEafrique_1_CoteIvoire10.png" /></td><td>Cote Ivoire</td></tr><tr><td style="text-align: center;"><img src="legend/Pays_membre_2iEafrique_1_Congo11.png" /></td><td>Congo</td></tr><tr><td style="text-align: center;"><img src="legend/Pays_membre_2iEafrique_1_CentralAfricanRepublic12.png" /></td><td>Central African Republic</td></tr><tr><td style="text-align: center;"><img src="legend/Pays_membre_2iEafrique_1_Cameroun13.png" /></td><td>Cameroun</td></tr><tr><td style="text-align: center;"><img src="legend/Pays_membre_2iEafrique_1_BurkinaFaso14.png" /></td><td>Burkina Faso</td></tr><tr><td style="text-align: center;"><img src="legend/Pays_membre_2iEafrique_1_Benin15.png" /></td><td>Benin</td></tr></table>', layer: layer_Pays_membre_2iEafrique_1},
+            {label: '<img src="legend/Afrique_0.png" /> Afrique', layer: layer_Afrique_0},]
+        var lay = L.control.layers.tree(null, overlaysTree,{
+            //namedToggle: true,
+            //selectorBack: false,
+            //closedSymbol: '&#8862; &#x1f5c0;',
+            //openedSymbol: '&#8863; &#x1f5c1;',
+            //collapseAll: 'Collapse all',
+            //expandAll: 'Expand all',
+            collapsed: true,
+        });
+        lay.addTo(map);
+        setBounds();
+        var i = 0;
+        layer_Capitalecity_2.eachLayer(function(layer) {
+            var context = {
+                feature: layer.feature,
+                variables: {}
+            };
+            layer.bindTooltip((layer.feature.properties['NAME'] !== null?String('<div style="color: #d7191c; font-size: 10pt; font-family: \'Open Sans\', sans-serif;">' + layer.feature.properties['NAME']) + '</div>':''), {permanent: true, offset: [-0, -16], className: 'css_Capitalecity_2'});
+            labels.push(layer);
+            totalMarkers += 1;
+              layer.added = true;
+              addLabel(layer, i);
+              i++;
+        });
+        resetLabels([layer_Afrique_0,layer_Capitalecity_2]);
+        map.on("zoomend", function(){
+            resetLabels([layer_Afrique_0,layer_Capitalecity_2]);
+        });
+        map.on("layeradd", function(){
+            resetLabels([layer_Afrique_0,layer_Capitalecity_2]);
+        });
+        map.on("layerremove", function(){
+            resetLabels([layer_Afrique_0,layer_Capitalecity_2]);
+        });
+        </script>        
+    </body>
+</html>
